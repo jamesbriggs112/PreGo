@@ -35,7 +35,11 @@ import {
   type AuditEvent,
   type ProfileName,
   type Run,
+  trustSystemCertificates,
 } from '@prego/core';
+
+// Local sites signed by a local authority (Valet, Herd, mkcert) then work in every check, not just the browser.
+trustSystemCertificates();
 
 const program = new Command()
   .name('prego')

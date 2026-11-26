@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PregoDb, loadDummyData } from '@prego/core';
+import { PregoDb, loadDummyData, trustSystemCertificates } from '@prego/core';
 import { buildApp } from './app.js';
 
 // src/ and dist/ both sit one level below packages/server, so these work in dev and production.
@@ -13,6 +13,9 @@ const dataDir = resolve(process.env.PREGO_DATA_DIR ?? join(packageDir, '../../da
 const webDist = join(packageDir, '../web/dist');
 const port = Number(process.env.PREGO_PORT ?? 4310);
 const serveGui = process.env.NODE_ENV !== 'development' && existsSync(join(webDist, 'index.html'));
+
+// Local sites signed by a local authority (Valet, Herd, mkcert) then work in every check, not just the browser.
+trustSystemCertificates();
 
 const db = new PregoDb(join(dataDir, 'prego.sqlite'));
 const interrupted = db.failInterruptedRuns('Prego stopped while this audit was running. Start a new audit to get results.');

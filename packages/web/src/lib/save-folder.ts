@@ -33,6 +33,8 @@ export async function chooseFolder(): Promise<FolderHandle | null> {
     return await pick({ id: 'prego-exports', mode: 'readwrite', startIn: 'documents' });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
+    // A picker is already open (from another click or tab): leave that one to answer.
+    if (error instanceof DOMException && /already active/i.test(error.message)) return null;
     throw error;
   }
 }

@@ -325,16 +325,27 @@ describe('Settings and Export screens', () => {
         }),
       });
       const root = make('Reports');
-      const w = window as unknown as { __saved: Dir; __picks: number; showDirectoryPicker: () => Promise<unknown> };
+      const w = window as unknown as { __saved: Dir; __picks: number; __choose: () => void; showDirectoryPicker: () => Promise<unknown> };
       w.__saved = root;
       w.__picks = 0;
+      // Like the real picker, it stays open until the person chooses, and refuses to open twice.
+      let open = false;
       w.showDirectoryPicker = async () => {
+        if (open) throw new DOMException("Failed to execute 'showDirectoryPicker' on 'Window': File picker already active.", 'NotAllowedError');
+        open = true;
         w.__picks++;
+        await new Promise<void>((resolve) => (w.__choose = resolve));
+        open = false;
         return handle(root);
       };
     });
     await page.getByText('Prego asks where to save the reports').waitFor();
     await page.getByRole('button', { name: 'Create export' }).click();
+    // While the picker is open the button can't open another one.
+    const waiting = page.getByRole('button', { name: 'Choose a folder…' });
+    await waiting.waitFor();
+    await expect(waiting.isDisabled()).resolves.toBe(true);
+    await page.evaluate(() => (window as unknown as { __choose: () => void }).__choose());
     const status = await page.getByRole('status').getByText(/Export ready: saved in Reports\/acme-widgets-/).textContent({ timeout: 60_000 });
     const saved = await page.evaluate(() => {
       const w = window as unknown as { __saved: { dirs: Map<string, { files: Map<string, number> }> }; __picks: number };

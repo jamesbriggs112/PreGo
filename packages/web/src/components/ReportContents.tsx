@@ -160,15 +160,25 @@ export function ReportContents({ run }: { run: RunDetail }) {
     },
   });
   const [chooseError, setChooseError] = useState<string | null>(null);
+  // Only one folder picker at a time: a second click while it's open (it can open behind the window)
+  // would otherwise fail with "File picker already active".
+  const [choosing, setChoosing] = useState(false);
+  const choosingNow = useRef(false);
   // Ask where to save first, while the click still counts as the person's action, then export.
   const startExport = async () => {
+    if (choosingNow.current) return;
     setChooseError(null);
     if (!canChooseFolder()) return create.mutate(null);
+    choosingNow.current = true;
+    setChoosing(true);
     try {
       const folder = await chooseFolder();
       if (folder) create.mutate(folder);
     } catch (error) {
       setChooseError(error instanceof Error ? error.message : String(error));
+    } finally {
+      choosingNow.current = false;
+      setChoosing(false);
     }
   };
 
@@ -326,8 +336,8 @@ export function ReportContents({ run }: { run: RunDetail }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Button size="lg" onClick={() => void startExport()} disabled={create.isPending || save.isPending || run.status !== 'complete'}>
-            {create.isPending ? 'Exporting…' : `Create export (${included.length} ${included.length === 1 ? 'report' : 'reports'})`}
+          <Button size="lg" onClick={() => void startExport()} disabled={choosing || create.isPending || save.isPending || run.status !== 'complete'}>
+            {choosing ? 'Choose a folder…' : create.isPending ? 'Exporting…' : `Create export (${included.length} ${included.length === 1 ? 'report' : 'reports'})`}
           </Button>
           {canChooseFolder() && <p className="text-sm text-muted-foreground">Prego asks where to save the reports, and keeps a copy here too.</p>}
           {(create.isError || chooseError) && (

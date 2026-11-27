@@ -652,6 +652,13 @@ const PREGO: Record<string, RuleGuidance> = {
     recommendation: 'Load these scripts only after the visitor accepts the relevant cookies, for example with Google Consent Mode or the consent platform’s script blocking.',
     effort: 'Medium',
   },
+  'cookieless-pings-before-consent': {
+    title: 'Analytics sends cookieless pings before visitors agree',
+    description: 'Google Analytics waits for consent before setting cookies, but sends cookieless measurement pings as soon as the page opens (Google Consent Mode).',
+    whyItMatters: 'No cookies are set, so this is far less serious than tracking before consent. But the pings still send Google the page and the visitor’s browser details, and the ICO hasn’t said whether they need consent.',
+    recommendation: 'Decide with your data protection lead whether pings before consent are acceptable. If not, switch Consent Mode to basic, so Google’s tags send nothing until the visitor accepts.',
+    effort: 'Small',
+  },
   'tracking-cookies-before-consent': {
     title: 'Tracking cookies are set before visitors agree to them',
     description: 'Analytics or advertising cookies are stored as soon as the page opens, before the visitor has answered the cookie banner.',

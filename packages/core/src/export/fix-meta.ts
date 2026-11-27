@@ -120,6 +120,13 @@ const RULES: Record<string, RuleMeta> = {
     reason: 'Legal risk',
     check: 'Open the site in a private window and, before accepting cookies, check the browser’s network tab: no analytics or advertising requests.',
   },
+  'cookieless-pings-before-consent': {
+    action: 'Decide whether analytics may ping before consent',
+    owner: 'Developer and DPO',
+    effort: 'Quick',
+    reason: 'Privacy',
+    check: 'Open the site in a private window and, before accepting cookies, check the network tab: no requests to google-analytics.com.',
+  },
   'tracking-cookies-before-consent': { action: 'Stop tracking cookies being set before visitors agree', owner: 'Developer and DPO', effort: 'Medium', reason: 'Legal risk' },
   'missing-csp': { action: 'Add a Content Security Policy', owner: 'Hosting or IT', effort: 'Medium', reason: 'Security' },
   'missing-hsts': { action: 'Turn on HSTS', owner: 'Hosting or IT', effort: 'Quick', reason: 'Security' },

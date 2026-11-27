@@ -3,7 +3,7 @@ import type { BasicAuth } from '../../browser/session.js';
 import type { Severity } from '../../types.js';
 import type { CheckFinding, CheckModule, LocatedFinding } from '../types.js';
 import { guidanceFor } from '../guidance.js';
-import { trackerName } from '../../browser/trackers.js';
+import { consentToolName, deniedConsentPing, googleTagScript, trackerForRequest, trackerName } from '../../browser/trackers.js';
 import { sameSite } from '../../profile/site.js';
 
 export { trackerName };
@@ -12,8 +12,30 @@ export { trackerName };
 // first page is opened in a fresh browser with no stored consent, and nothing on it is clicked.
 // Requests to known trackers are recorded and blocked, so the audit itself sends nothing to them
 // (browser/trackers.ts keeps them unreachable for every check).
+//
+// Google's tag scripts are the exception. Tag Manager often loads the cookie banner, so it must run
+// before consent, and loading it is not tracking: what it fires next is. Prego downloads those
+// scripts itself (no visitor data goes with them) and hands them to the page, then judges what the
+// page tries to send, still blocking all of it.
 
-const RULES: Record<string, Severity> = { 'trackers-before-consent': 'High', 'tracking-cookies-before-consent': 'High', 'third-party-services': 'Low' };
+const RULES: Record<string, Severity> = {
+  'trackers-before-consent': 'High',
+  'tracking-cookies-before-consent': 'High',
+  'cookieless-pings-before-consent': 'Medium',
+  'third-party-services': 'Low',
+};
+
+/** Downloads a Google tag script for the page. Null when it can't be had. */
+export type TagScriptSource = (url: string) => Promise<string | null>;
+
+const downloadTagScript: TagScriptSource = async (url) => {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    return response.ok ? await response.text() : null;
+  } catch {
+    return null;
+  }
+};
 
 /** Cookies set by common analytics and advertising scripts. */
 const TRACKING_COOKIES = /^(_ga(_.+)?|_gid|_gat.*|_gcl_.+|_fbp|_fbc|fr|_hj.+|_clck|_clsk|_uet(sid|vid)|_pin_unauth|_tt_enable_cookie|_ttp|li_fat_id|IDE|test_cookie|__hs.+|hubspotutk|mp_.+_mixpanel|ajs_(anonymous|user)_id)$/;
@@ -22,9 +44,19 @@ export function isTrackingCookie(name: string): boolean {
   return TRACKING_COOKIES.test(name);
 }
 
-export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url: string) => void } = {}): CheckModule {
+export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url: string) => void; tagScripts?: TagScriptSource } = {}): CheckModule {
   const templatesChecked = new Set<string>();
-  const thirdParties = new Set<string>();
+  /** Outside services contacted before consent, by host, with what they are when Prego knows. */
+  const thirdParties = new Map<string, string | null>();
+  // The same container is used on every page: download it once per audit.
+  const scripts = new Map<string, Promise<string | null>>();
+  const tagScript = (url: string) => {
+    if (!scripts.has(url)) {
+      options.onRequest?.(url);
+      scripts.set(url, (options.tagScripts ?? downloadTagScript)(url));
+    }
+    return scripts.get(url)!;
+  };
   let firstPage: { locationId: number; viewport: string } | undefined;
 
   return {
@@ -47,8 +79,10 @@ export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url
         httpCredentials: options.basicAuth ? { ...options.basicAuth, origin: origin.origin, send: 'unauthorized' } : undefined,
       });
       const trackers = new Map<string, string>();
+      // Google Analytics hits, and whether each was a cookieless Consent Mode ping.
+      const analyticsHits: boolean[] = [];
       try {
-        await context.route('**/*', (route) => {
+        await context.route('**/*', async (route) => {
           const requestUrl = route.request().url();
           let host = '';
           try {
@@ -56,12 +90,24 @@ export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url
           } catch {
             return route.continue();
           }
-          const tracker = trackerName(host);
+          const script = googleTagScript(requestUrl);
+          if (script) {
+            const body = await tagScript(requestUrl);
+            if (body !== null) {
+              thirdParties.set(host, script);
+              return route.fulfill({ status: 200, contentType: 'application/javascript', body });
+            }
+          }
+          const tracker = trackerForRequest(requestUrl);
           if (tracker) {
-            trackers.set(tracker, host);
+            if (tracker === 'Google Analytics' && /\/collect$/.test(new URL(requestUrl).pathname)) analyticsHits.push(deniedConsentPing(requestUrl));
+            else trackers.set(tracker, host);
             return route.abort('blockedbyclient');
           }
-          if (/^https?:/.test(requestUrl) && !sameSite(host, origin.hostname)) thirdParties.add(host);
+          if (/^https?:/.test(requestUrl) && !sameSite(host, origin.hostname)) {
+            const banner = consentToolName(host);
+            thirdParties.set(host, banner ? `${banner} cookie banner` : (thirdParties.get(host) ?? null));
+          }
           options.onRequest?.(requestUrl);
           return route.continue();
         });
@@ -72,6 +118,17 @@ export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url
         const cookies = (await context.cookies()).filter((c) => isTrackingCookie(c.name));
 
         const out: CheckFinding[] = [];
+        // Analytics that only sent cookieless pings is reported apart from tracking with cookies.
+        if (analyticsHits.some((denied) => !denied)) trackers.set('Google Analytics', 'google-analytics.com');
+        else if (analyticsHits.length && !trackers.has('Google Analytics')) {
+          out.push(
+            finding(
+              'cookieless-pings-before-consent',
+              'Google Analytics sends cookieless measurement pings before the visitor has given consent (Google Consent Mode, with analytics storage denied).',
+              'privacy:pings:Google Analytics',
+            ),
+          );
+        }
         for (const [name, host] of trackers) {
           out.push(finding('trackers-before-consent', `${name} (${host}) loads before the visitor has given consent.`, `privacy:tracker:${name}`));
         }
@@ -89,7 +146,9 @@ export function privacyModule(options: { basicAuth?: BasicAuth; onRequest?: (url
     // Every outside service contacted before consent, for the privacy notice: one ticket for the site.
     async finish(): Promise<LocatedFinding[]> {
       if (!thirdParties.size || !firstPage) return [];
-      const hosts = [...thirdParties].sort();
+      const hosts = [...thirdParties]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([host, what]) => (what ? `${host} (${what})` : host));
       return [{ ...finding('third-party-services', `Before consent, pages contact ${hosts.length} other service${hosts.length === 1 ? '' : 's'}: ${hosts.join(', ')}.`, 'privacy:third-parties'), ...firstPage }];
     },
   };

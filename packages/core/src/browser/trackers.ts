@@ -27,6 +27,79 @@ export function trackerName(host: string): string | null {
   return TRACKERS.find((t) => t.domains.some((d) => h === d || h.endsWith(`.${d}`)))?.name ?? null;
 }
 
+const GOOGLE_TAG_HOST = /(^|\.)googletagmanager\.com$/i;
+
+/**
+ * Google's tag scripts: the Tag Manager container (gtm.js) and the Google tag (gtag/js). Downloading
+ * one sends Google no visitor data; what the script then sends is what needs consent. Tag Manager
+ * often loads the cookie banner itself, so it has to run before consent.
+ */
+export function googleTagScript(url: string): 'Google Tag Manager' | 'Google tag' | null {
+  try {
+    const { hostname, pathname } = new URL(url);
+    if (!GOOGLE_TAG_HOST.test(hostname)) return null;
+    if (pathname === '/gtm.js') return 'Google Tag Manager';
+    if (pathname === '/gtag/js' || pathname === '/gtag/destination') return 'Google tag';
+  } catch {
+    // Not a URL.
+  }
+  return null;
+}
+
+/** The service a blocked request belongs to, by its address: the Google tag's ID says which Google product it is. */
+export function trackerForRequest(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (GOOGLE_TAG_HOST.test(parsed.hostname)) {
+    const id = parsed.searchParams.get('id') ?? '';
+    if (/^G-/i.test(id)) return 'Google Analytics';
+    if (/^(AW|DC)-/i.test(id)) return 'Google Ads';
+  }
+  return trackerName(parsed.hostname);
+}
+
+/**
+ * A Google Analytics hit sent under Google Consent Mode with analytics storage denied: a cookieless
+ * measurement ping, not tracking with cookies. The `gcs` parameter is "G1" then ad and analytics
+ * storage, each 1 (granted), 0 (denied) or - (not set).
+ */
+export function deniedConsentPing(url: string): boolean {
+  try {
+    const gcs = new URL(url).searchParams.get('gcs') ?? '';
+    return /^G1[01-]0$/.test(gcs);
+  } catch {
+    return false;
+  }
+}
+
+/** Cookie banners (consent management platforms). They have to load before consent, and their own cookie, which records the answer, is strictly necessary. */
+export const CONSENT_TOOLS: { name: string; domains: string[] }[] = [
+  { name: 'CookieScript', domains: ['cookie-script.com'] },
+  { name: 'OneTrust', domains: ['cookielaw.org', 'onetrust.com', 'cookiepro.com'] },
+  { name: 'Cookiebot', domains: ['cookiebot.com', 'cookiebot.eu'] },
+  { name: 'Civic Cookie Control', domains: ['civiccomputing.com'] },
+  { name: 'CookieYes', domains: ['cookieyes.com'] },
+  { name: 'Usercentrics', domains: ['usercentrics.eu', 'usercentrics.com'] },
+  { name: 'Didomi', domains: ['didomi.io', 'privacy-center.org'] },
+  { name: 'iubenda', domains: ['iubenda.com'] },
+  { name: 'Termly', domains: ['termly.io'] },
+  { name: 'Osano', domains: ['osano.com'] },
+  { name: 'TrustArc', domains: ['trustarc.com', 'truste.com'] },
+  { name: 'Quantcast Choice', domains: ['quantcast.mgr.consensu.org', 'cmp.quantcast.com'] },
+  { name: 'CookieFirst', domains: ['cookiefirst.com'] },
+  { name: 'Complianz', domains: ['complianz.io'] },
+  { name: 'Silktide Consent Manager', domains: ['silktide.com'] },
+];
+
+export function consentToolName(host: string): string | null {
+  const h = host.toLowerCase();
+  return CONSENT_TOOLS.find((t) => t.domains.some((d) => h === d || h.endsWith(`.${d}`)))?.name ?? null;
+}
+
 /**
  * Wraps a request listener so it hears only requests that can leave the machine: tracker hosts
  * can't be resolved, so attempts to reach them go nowhere.

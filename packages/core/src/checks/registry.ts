@@ -16,7 +16,7 @@ import { ibmModule } from './ibm/ibm.js';
 import { goLiveModule } from './golive/golive.js';
 import { librariesModule } from './libraries/libraries.js';
 import { softwareModule } from './software/software.js';
-import { privacyModule } from './privacy/privacy.js';
+import { privacyModule, type TagScriptSource } from './privacy/privacy.js';
 import { spellingModule } from './spelling/spelling.js';
 import { browsersModule } from './browsers/browsers.js';
 import { aiModule, type AiSettings } from './ai/ai.js';
@@ -35,6 +35,8 @@ export interface CheckFactoryContext {
   ai?: AiSettings;
   /** Told about requests made by browsers that Prego doesn't open through BrowserSession. */
   onRequest?: (url: string) => void;
+  /** Where the privacy check gets Google's tag scripts. Tests pass their own so nothing is downloaded. */
+  tagScripts?: TagScriptSource;
   /** The run's folder, for checks that keep images for the report (deleted on export). */
   runDir?: string;
   /** Prego's data folder, for the local vulnerability data. */
@@ -155,7 +157,7 @@ const definitions: CheckDefinition[] = [
     categories: ['SEC'],
     defaultOn: true,
     cost: { seconds: [2, 5], perPage: true },
-    create: (context) => privacyModule({ basicAuth: context.basicAuth, onRequest: context.onRequest }),
+    create: (context) => privacyModule({ basicAuth: context.basicAuth, onRequest: context.onRequest, tagScripts: context.tagScripts }),
   },
   {
     id: 'statement',

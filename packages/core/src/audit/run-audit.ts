@@ -24,6 +24,7 @@ import { buildTickets } from '../tickets/build.js';
 import { serveFolder, type StaticServer } from '../serve/static-server.js';
 import { checkDefinitions, createChecks, defaultChecks, unknownChecks } from '../checks/registry.js';
 import type { CheckModule } from '../checks/types.js';
+import type { TagScriptSource } from '../checks/privacy/privacy.js';
 import type { AiSettings } from '../checks/ai/ai.js';
 import { defaultDataDir } from '../paths.js';
 import { competitorUrls, scoreSites } from './competitors.js';
@@ -86,6 +87,8 @@ export interface AuditOptions {
   signal?: AbortSignal;
   /** Called with the URL of every request any browser makes during the audit. */
   onRequest?: (url: string) => void;
+  /** Where the privacy check gets Google's tag scripts (tests). Downloaded from Google otherwise. */
+  tagScripts?: TagScriptSource;
   /** Ollama on this computer, for the optional AI review check. */
   ai?: AiSettings;
   /** Competitor sites whose home pages are scored alongside this one, for the report's comparison. */
@@ -223,6 +226,7 @@ export async function runAudit(db: PregoDb, options: AuditOptions): Promise<Audi
           failedPages: discovery.failedPages ?? [],
           basicAuth: options.basicAuth,
           onRequest: options.onRequest,
+          tagScripts: options.tagScripts,
           ai: options.ai,
           runDir,
           dataDir,
